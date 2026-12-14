@@ -211,6 +211,24 @@ svg .vl{fill:var(--fg);font-size:11.5px;font-weight:700}
 .src a{display:inline-flex;align-items:center;min-height:40px;padding:0 .6rem;border:1px solid var(--line);border-radius:10px;color:var(--fg);text-decoration:none;font-size:.85rem;background:var(--panel)}
 [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+#film{position:relative;width:100%;height:100%;overflow:hidden;background:black}
+#vbox.fs{display:flex;flex-direction:column;border-radius:0;background:#080e18}
+#vbox.fs #film{flex:1;min-height:0;height:auto}
+#vbox.fs #vid{touch-action:none}
+#vbox.fs .bubble{bottom:8px;pointer-events:none}
+#vbox.fs #fsctl{display:flex;position:static;flex:none;flex-flow:column nowrap;gap:0;background:#101b2b;padding:2px max(4px,env(safe-area-inset-right),env(safe-area-inset-left)) max(3px,env(safe-area-inset-bottom));color:white;max-height:46dvh;overflow:auto}
+#vbox.fs #fsctl button{font:600 14px/1.1 system-ui;min-width:36px;min-height:40px;padding:4px 8px;white-space:nowrap;touch-action:manipulation;user-select:none;-webkit-touch-callout:none;background:#203049;color:white;border:0;border-radius:8px}
+#vbox.fs #fsctl button[aria-pressed=true],#vbox.fs #fsctl [data-act=play]{background:#185bc4}
+#fsctl .vcRow{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;width:100%;gap:4px;padding:2px 0}
+#vcRange{flex:1;min-width:50px;margin:0;height:32px;accent-color:#69baff;touch-action:none}
+#vcRail{display:flex;position:relative;flex:1;min-width:55px}
+#vcBand{position:absolute;height:4px;bottom:1px;background:#51ecc0;pointer-events:none}
+#vcClock{font:12px monospace}
+#vcInk{position:absolute;inset:0;width:100%;height:100%;touch-action:none;z-index:5;cursor:crosshair}
+#vbox.clean :is(.bubble,.scoreov),#vbox.quiet #fsctl,#vbox.quiet :is(.bubble,.scoreov){display:none!important}
+#vbox.fs #fsctl .vcRow:empty{display:none}
+#vbox.fs #fsctl [data-act=exit]{background:transparent}
+@media(max-width:480px){#vbox.fs #fsctl button{min-width:32px;padding:4px 5px;font-size:13px}#fsctl .vcRow{gap:3px}}
 </style>
 </head>
 <body>
@@ -238,20 +256,20 @@ svg .vl{fill:var(--fg);font-size:11.5px;font-weight:700}
   <div class="card" id="vcard">
     <div class="vgrid">
       <div class="vstick" id="vstick">
-        <div class="videobox" id="vbox"><video id="vid" playsinline preload="metadata"></video>
+        <div class="videobox" id="vbox"><div id="film"><video id="vid" playsinline preload="metadata"></video>
           <div class="scoreov" id="scoreOv" hidden></div>
           <div class="bubble" id="bubble" hidden></div>
           <div class="drop" id="drop"><p id="dropText"><b>Откройте видео этого матча</b></p><div class="row" id="dropBtns"></div></div>
-          <div class="fsctl" id="fsctl">
+          <canvas id="vcInk" hidden></canvas></div><div class="fsctl" id="fsctl"><div id="vcTools" class="vcRow"></div><div id="vcTrack" class="vcRow"><button type="button" data-act="scope" title="Шкала эпизода или всей записи">Эпизод</button><div id="vcRail"><input id="vcRange" type="range" min="0" step="0.001" aria-label="Перемотка"><span id="vcBand" hidden></span></div><span id="vcClock"></span><button type="button" data-act="ab">A–B</button><button type="button" data-act="pen" aria-label="Рисовать">✎</button></div><div id="vcRow" class="vcRow">
             <button type="button" data-act="prev" aria-label="Предыдущий эпизод">◀◀</button>
-            <button type="button" data-act="play" aria-label="Пуск или пауза">▶</button>
-            <button type="button" data-act="next" aria-label="Следующий эпизод">▶▶</button>
+            <button type="button" data-act="back" aria-label="Кадр назад">−1</button><button type="button" data-act="play" aria-label="Пуск или пауза">▶</button>
+            <button type="button" data-act="forward" aria-label="Кадр вперёд">+1</button><button type="button" data-act="next" aria-label="Следующий эпизод">▶▶</button>
             <button type="button" data-act="slow" aria-label="Медленно">0,25×</button>
             <button type="button" data-act="loop" aria-label="Повторять эпизод">↻</button>
-            <button type="button" data-act="exit" aria-label="Выйти из полноэкранного режима">✕</button>
+            <button type="button" data-act="zoom" hidden>1×</button><button type="button" data-act="study">Разбор</button><button type="button" data-act="exit" aria-label="Выйти из полноэкранного режима">✕</button></div>
           </div>
         </div>
-        <div class="transport">
+        <div class="transport"><button type="button" id="vcStudy">Разбор</button>
           <button type="button" id="play" aria-label="Пуск">▶</button>
           <button type="button" id="fBack" title="Кадр назад (,)" aria-label="Кадр назад">⏴</button>
           <button type="button" id="fFwd" title="Кадр вперёд (.)" aria-label="Кадр вперёд">⏵</button>
@@ -987,7 +1005,7 @@ function vcEmbed(vid, box) {
   }
   return { open, close, reload, seek, time: now, get on() { return E.on; }, get dur() { return E.dur; }, get kind() { return E.kind; }, get url() { return E.url; } };
 }
-const emb = vcEmbed(vid, $("vbox"));
+const emb = vcEmbed(vid, $("film"));
 const hasVid = () => emb.on || !!vid.getAttribute("src");
 Object.defineProperty(vid, "currentTime", { configurable: true, get() { if (emb.on) return emb.time(); if (!parts) return NCT.get.call(vid); if (sw) return sw.t; return parts[pIdx].off + NCT.get.call(vid); }, set(t) { if (emb.on) { emb.seek(t); return; } if (!parts) { NCT.set.call(vid, t); return; } go(t); } });
 Object.defineProperty(vid, "duration", { configurable: true, get() { return emb.on ? emb.dur : parts ? total : NDUR.get.call(vid); } });
@@ -1107,21 +1125,14 @@ vid.addEventListener("play", () => { $("play").textContent = "❚❚"; document.
 vid.addEventListener("pause", () => { $("play").textContent = "▶"; document.querySelector('#fsctl [data-act="play"]').textContent = "▶"; });
 function setRate(r) { rate = r; vid.playbackRate = r; document.querySelectorAll("[data-rate]").forEach((x) => x.setAttribute("aria-pressed", String(+x.dataset.rate === r))); document.querySelector('#fsctl [data-act="slow"]').setAttribute("aria-pressed", String(r < 1)); }
 document.querySelectorAll("[data-rate]").forEach((b) => b.onclick = () => setRate(+b.dataset.rate));
-function frame(d) { if (!hasVid()) return; vid.pause(); if (pl) pl.playing = false; vid.currentTime = Math.max(0, vid.currentTime + d / 30); }
+function frame(d) { technique.frameStep(d); }
 $("fBack").onclick = () => frame(-1); $("fFwd").onclick = () => frame(1);
 let loop = false;
 function setLoop(v) { loop = v; $("loopBtn").setAttribute("aria-pressed", String(v)); document.querySelector('#fsctl [data-act="loop"]').setAttribute("aria-pressed", String(v)); }
 $("loopBtn").onclick = () => setLoop(!loop);
 // полноэкранный режим — своё окно поверх страницы (работает и на iPhone), с крупными кнопками
-function setFs(on) { $("vbox").classList.toggle("fs", on); document.body.classList.toggle("fsmode", on); document.body.style.overflow = on ? "hidden" : ""; if (on) { try { screen.orientation && screen.orientation.lock && screen.orientation.lock("landscape").catch(() => {}); } catch (e) {} } }
+function setFs(on) { $("vbox").classList.toggle("fs", on); document.body.classList.toggle("fsmode", on); technique.enter(on); document.body.style.overflow = on ? "hidden" : ""; if (on) { try { screen.orientation && screen.orientation.lock && screen.orientation.lock("landscape").catch(() => {}); } catch (e) {} } }
 $("fsBtn").onclick = () => setFs(true);
-$("fsctl").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; e.stopPropagation(); const a = b.dataset.act;
-  if (a === "prev") pl && playAt(pl.i - 1); else if (a === "next") pl && playAt(pl.i + 1); else if (a === "play") togglePlay(); else if (a === "slow") setRate(rate < 1 ? 1 : 0.25); else if (a === "loop") setLoop(!loop); else if (a === "exit") setFs(false); });
-// свайп по видео — следующий / предыдущий эпизод
-let tx0 = null, ty0 = null;
-$("vbox").addEventListener("touchstart", (e) => { if (e.touches.length === 1) { tx0 = e.touches[0].clientX; ty0 = e.touches[0].clientY; } }, { passive: true });
-$("vbox").addEventListener("touchend", (e) => { if (tx0 == null || !pl) return; const t = e.changedTouches[0], dx = t.clientX - tx0, dy = t.clientY - ty0; tx0 = null; if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) playAt(pl.i + (dx < 0 ? 1 : -1)); });
-$("vbox").addEventListener("click", (e) => { if (e.target === vid && hasVid()) togglePlay(); });
 let dragging = false;
 function renderScoreOv() {
   const o = $("scoreOv"), p = curKey && store.packs[curKey];
@@ -1175,7 +1186,7 @@ function playAt(i, keepPaused) {
   const c = vmode ? clipOf(store.packs[curKey], pl.items[pl.i]) : null; renderClip();
   if (!vmode) return;
   if (!c) { $("clipInfo").textContent = "Этого эпизода нет в нарезке — переключитесь на «Весь матч»"; vid.pause(); pl.playing = false; return; }
-  pl.end = c.e; pl.playing = true; vid.currentTime = c.s; if (!keepPaused) vid.play();
+  technique.reset(); pl.end = c.e; pl.playing = true; vid.currentTime = c.s; if (!keepPaused) vid.play();
   markSeen(pl.items[pl.i].ri);
 }
 /* Ответ тренеру: какие эпизоды посмотрены и вопросы к ним (хранится в этом браузере, отправляется файлом). */
@@ -1210,7 +1221,252 @@ function nextAfterEnd() {
   if ($("cAuto").checked && pl.i < pl.items.length - 1) return pl.i + 1;
   return null;
 }
-function clipTick() { if (!pl || !pl.playing) return; const t = vid.currentTime; if (t >= pl.end && t < pl.end + 1.5) { const n = nextAfterEnd(); if (n != null) playAt(n); else { vid.pause(); pl.playing = false; renderClip(); } } else if (t > pl.end + 1.5) pl.playing = false; }
+const technique = (() => {
+ const box=$("vbox"), film=$("film"), panel=$("fsctl"), ink=$("vcInk"), ctx=ink.getContext("2d");
+ const row=$("vcRow"), tools=$("vcTools"), range=$("vcRange"), band=$("vcBand");
+ const btn=a=>panel.querySelector('[data-act="'+a+'"]');
+ const full=()=>box.classList.contains("fs");
+ let saved=null, mode="", whole=false, cut=null, quietTimer, tapTimer, lastTap=0;
+ let zoom=1, dx=0, dy=0, points=new Map(), first=null, moved=false;
+ let strokes=[], current=null, kind="Стрелка", color="#ffdc36", timer, holding;
+ let step=1/30, lastMedia, lastFrame, samples=[], raf=0;
+ function clip(){
+   if(!pl || !pl.items[pl.i] || !vmode || !store.packs[curKey]) return null;
+   const c=clipOf(store.packs[curKey],pl.items[pl.i]);
+   if(!c) return null;
+   c.e=Math.min(c.e,vid.duration||Infinity);
+   return c.e>c.s?c:null;
+ }
+ function bounds(){return (!whole && clip()) || {s:0,e:vid.duration||0}}
+ function clock(n){return n<60?n.toFixed(2).replace(".",","):fmt(n)}
+ function sync(){
+   if(!full() || emb.on) return;
+   const {s,e}=bounds(), len=e-s;
+   if(!(len>0 && isFinite(len))) return;
+   const t=Math.max(0,Math.min(len,vid.currentTime-s));
+   range.max=len; range.value=t;
+   $("vcClock").textContent=clock(t)+" / "+clock(len);
+   band.hidden=!cut;
+   if(cut){band.style.left=100*(cut.s-s)/len+"%";band.style.width=100*(cut.e-cut.s)/len+"%"}
+ }
+ function run(){
+   raf=0;
+   if(!full() || emb.on || vid.paused) return;
+   if(!vid.seeking) tick();
+   sync(); raf=requestAnimationFrame(run);
+ }
+ function tick(){
+   if(!full() || emb.on) return false;
+   if(whole || vid.paused || vid.seeking) return true;
+   const c=cut || (loop && clip());
+   if(!c) return false;
+   if(vid.currentTime>=c.e || vid.currentTime<c.s-.05) vid.currentTime=c.s;
+   return true;
+ }
+ function wake(){
+   clearTimeout(quietTimer);box.classList.remove("quiet");
+   if(full()&&!mode&&!saved&&!emb.on&&!vid.paused&&!points.size)
+     quietTimer=setTimeout(()=>box.classList.add("quiet"),2600);
+ }
+ function transform(z=zoom,u=0,v=0){
+   z=Math.min(5,Math.max(1,z));
+   const clamp=(n,d)=>Math.min(d,Math.max(-d,n));
+   dx=clamp(u-(u-dx)*z/zoom,film.clientWidth*(z-1)/2);
+   dy=clamp(v-(v-dy)*z/zoom,film.clientHeight*(z-1)/2);
+   zoom=z;vid.style.transform=z===1?"":"translate("+dx+"px,"+dy+"px) scale("+z+")";
+   btn("zoom").hidden=z===1;btn("zoom").textContent=z.toFixed(1).replace(".",",")+"× ↺";
+ }
+ function clear(){strokes=[];current=null;paint()}
+ function saveStill(){
+   if(!vid.videoWidth||!vid.videoHeight||vid.seeking)return;
+   const out=document.createElement("canvas"),w=out.width=ink.width,h=out.height=ink.height;
+   const g=out.getContext("2d"),scale=Math.min(w/vid.videoWidth,h/vid.videoHeight)*zoom;
+   const a=vid.videoWidth*scale,b=vid.videoHeight*scale;
+   g.fillStyle="#000";g.fillRect(0,0,w,h);g.drawImage(vid,(w-a)/2+dx,(h-b)/2+dy,a,b);g.drawImage(ink,0,0);
+   out.toBlob(blob=>{if(blob)download("VolleyCalc_"+vid.currentTime.toFixed(2)+".png",blob)});
+ }
+ function paint(){
+   const w=ink.width,h=ink.height;ctx.clearRect(0,0,w,h);
+   for(const line of strokes){
+     const pts=line.pts, [x,y]=pts[0], [a,b]=pts[pts.length-1];
+     ctx.beginPath();ctx.strokeStyle=line.color;ctx.lineWidth=3;ctx.lineCap="round";
+     ctx.moveTo(x,y);
+     if(line.kind==="Круг"){ctx.beginPath();ctx.arc(x,y,Math.hypot(a-x,b-y),0,Math.PI*2)}
+     else if(line.kind==="Перо") for(const p of pts)ctx.lineTo(...p);
+     else {ctx.lineTo(a,b);if(line.kind==="Стрелка")for(const sign of [-1,1]){
+       let r=Math.atan2(b-y,a-x)+sign*.5;ctx.moveTo(a,b);ctx.lineTo(a-15*Math.cos(r),b-15*Math.sin(r))
+     }}
+     ctx.stroke();
+   }
+ }
+ function resize(){
+   if(!full())return;
+   const w=film.clientWidth,h=film.clientHeight;
+   if(!w||!h)return;
+   transform();
+   if(w===ink.width&&h===ink.height)return;
+   for(const l of strokes)for(const p of l.pts){p[0]*=w/ink.width;p[1]*=h/ink.height}
+   ink.width=w;ink.height=h;paint()
+ }
+ if(window.ResizeObserver)new ResizeObserver(resize).observe(film);
+ window.addEventListener("resize",resize);
+ function xy(e){const r=film.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]}
+ ink.onpointerdown=e=>{
+   if(current)return;
+   ink.setPointerCapture(e.pointerId);current={kind,color,id:e.pointerId,pts:[xy(e)]};strokes.push(current);
+ };
+ ink.onpointermove=e=>{if(current?.id===e.pointerId){current.pts.push(xy(e));paint()}};
+ ink.onlostpointercapture=e=>{if(current?.id===e.pointerId)current=null};
+ function button(name,action,pressed){
+   const b=document.createElement("button");b.type="button";b.textContent=name;
+   if(pressed!=null)b.setAttribute("aria-pressed",String(pressed));
+   b.onclick=action;tools.appendChild(b);return b
+ }
+ function ui(){
+   tools.replaceChildren();
+   const local=!emb.on, c=clip();
+   for(const a of ["back","forward","pen","ab","study"])btn(a).hidden=!local;
+   $("vcTrack").hidden=!local||mode==="pen";
+   btn("scope").hidden=!c;
+   btn("scope").textContent=whole?(vmode==="reel"?"Нарезка":"Матч"):"Эпизод";
+   btn("study").textContent=saved?"✓ Разбор":"Разбор";
+   btn("slow").textContent=String(rate).replace(".",",")+"×";
+   btn("ab").setAttribute("aria-pressed",String(!!cut));
+   btn("pen").setAttribute("aria-pressed",String(mode==="pen"));
+   ink.hidden=mode!=="pen";
+   box.classList.toggle("clean",!!saved||mode==="pen"||zoom>1);
+   if(mode==="pen"){
+     for(const k of ["Стрелка","Линия","Круг","Перо"])button(k,()=>{kind=k;ui()},kind===k);
+     button("● Цвет",()=>{color=color==="#ffdc36"?"#4fffee":"#ffdc36";ui()}).style.color=color;
+     button("Отменить",()=>{strokes.pop();paint()});button("Очистить",clear);button("Сохранить кадр",saveStill);
+   }
+   if(mode==="ab"){
+     const {s,e}=bounds();
+     button("A "+clock(cut.s-s),()=>{vid.pause();cut.s=Math.max(s,Math.min(cut.e-.08,vid.currentTime));ui()});
+     button("B "+clock(cut.e-s),()=>{vid.pause();cut.e=Math.min(e,Math.max(cut.s+.08,vid.currentTime));ui()});
+     button("С начала A",()=>{vid.currentTime=cut.s;vid.play()});
+     button("Сброс",()=>{cut=null;mode="";ui()});
+   }
+   sync();resize();wake()
+ }
+ function reset(){
+   clearTimeout(tapTimer);mode="";whole=false;cut=null;clear();transform(1);points.clear();first=null;
+   if(full())ui()
+ }
+ function restore(){
+   if(saved){setRate(saved.rate);setLoop(saved.loop);saved=null}
+ }
+ function enter(on){
+   reset();restore();box.classList.remove("quiet","clean");
+   if(on){const c=clip();whole=!!c&&(vid.currentTime<c.s||vid.currentTime>=c.e);ui();if(!raf)raf=requestAnimationFrame(run)}
+   else {clearTimeout(quietTimer);ink.hidden=true;tools.replaceChildren();try{screen.orientation?.unlock()}catch{}}
+ }
+ function study(){
+   if(!hasVid()||emb.on)return;
+   if(saved){restore();reset();return}
+   if(!full())setFs(true);
+   saved={rate,loop};whole=false;cut=null;mode="";clear();setRate(.5);setLoop(true);
+   const c=clip();if(c){vid.currentTime=c.s;pl.end=c.e;pl.playing=true}
+   ui();vid.play()
+ }
+ $("vcStudy").onclick=study;
+ function availability(){$("vcStudy").disabled=!hasVid()||emb.on;$("vcStudy").title=emb.on?"Для разбора откройте видеофайл":"Разбор техники"}
+ for(const ev of ["loadedmetadata","emptied","durationchange"])vid.addEventListener(ev,availability);
+ availability();
+ function seek(t){
+   vid.pause();clear();
+   const {s,e}=full()?bounds():{s:0,e:vid.duration};
+   vid.currentTime=Math.max(s,Math.min(e||Infinity,t));
+   if(pl)pl.playing=full()&&!whole;
+   sync()
+ }
+ range.oninput=()=>seek(bounds().s+Number(range.value));
+ range.onpointerdown=()=>{vid.pause();wake()};
+ function frameStep(d){if(hasVid()&&!emb.on)seek(vid.currentTime+d*step)}
+ function release(){clearTimeout(timer);clearInterval(holding)}
+ for(const [a,d] of [["back",-1],["forward",1]]){
+   const b=btn(a);
+   b.onpointerdown=e=>{release();b.setPointerCapture(e.pointerId);frameStep(d);timer=setTimeout(()=>holding=setInterval(()=>frameStep(d),100),400)};
+   b.onlostpointercapture=release;b.oncontextmenu=e=>e.preventDefault();
+   b.onclick=e=>{if(!e.detail)frameStep(d)}
+ }
+ window.addEventListener("blur",release);
+ // Estimate the source cadence from successive presented frames, independent of playback speed.
+ function sample(_,m){
+   const delta=(m.mediaTime-lastMedia)/(m.presentedFrames-lastFrame);
+   if(delta>.006&&delta<.09&&!vid.seeking){
+     samples.push(delta);if(samples.length>15)samples.shift();
+     step=samples.slice().sort((a,b)=>a-b)[samples.length>>1];
+   }
+   lastMedia=m.mediaTime;lastFrame=m.presentedFrames;vid.requestVideoFrameCallback(sample)
+ }
+ vid.requestVideoFrameCallback?.(sample);
+ vid.addEventListener("emptied",()=>{samples=[];step=1/30;lastMedia=undefined;reset()});
+ vid.addEventListener("seeking",()=>{lastMedia=undefined;if(strokes.length)clear()});
+ vid.addEventListener("seeked",sync);
+ vid.addEventListener("play",()=>{
+   if(!full()||emb.on)return;
+   if(mode==="pen"){mode="";clear();ui()}
+   if(!whole&&pl)pl.playing=true;
+   if(!raf)raf=requestAnimationFrame(run);wake()
+ });
+ vid.addEventListener("pause",wake);
+ vid.addEventListener("ended",()=>{
+   if(full()&&!emb.on&&!whole){const c=cut||(loop&&clip());if(c){vid.currentTime=c.s;vid.play()}}
+ });
+ panel.addEventListener("pointerdown",wake);
+ panel.addEventListener("click",e=>{
+   const a=e.target.closest("button")?.dataset.act;if(!a)return;
+   if(a==="exit"){setFs(false);return}
+   if(a==="study"){study();return}
+   if(a==="play")togglePlay();
+   if(a==="slow")setRate(rate===1?.25:rate===.25?.5:1);
+   if(a==="loop"){if(cut){cut=null;setLoop(false)}else setLoop(!loop);mode="";whole=false}
+   if(a==="scope"){cut=null;mode="";whole=!whole;if(pl)pl.playing=!whole;if(!whole){const c=clip();if(c&&(vid.currentTime<c.s||vid.currentTime>=c.e))vid.currentTime=c.s}}
+   if(a==="ab"){mode=mode==="ab"?"":"ab";if(mode){vid.pause();cut=cut||bounds()}}
+   if(a==="pen"){vid.pause();mode=mode==="pen"?"":"pen";if(!mode)clear()}
+   if(a==="zoom")transform(1);
+   if((a==="prev"||a==="next")&&pl)playAt(pl.i+(a==="prev"?-1:1));
+   ui()
+ });
+ function gesture(){
+   const [a,b]=points.values();
+   return [Math.hypot(a[0]-b[0],a[1]-b[1]),(a[0]+b[0]-film.clientWidth)/2,(a[1]+b[1]-film.clientHeight)/2]
+ }
+ vid.onpointerdown=e=>{
+   if(!hasVid()||emb.on)return;
+   clearTimeout(quietTimer);clearTimeout(tapTimer);
+   vid.setPointerCapture(e.pointerId);points.set(e.pointerId,xy(e));
+   if(points.size===1){first=xy(e);moved=false}else moved=true
+ };
+ vid.onpointermove=e=>{
+   if(!points.has(e.pointerId))return;
+   const p=xy(e),q=points.get(e.pointerId),prev=points.size===2?gesture():null;
+   points.set(e.pointerId,p);
+   if(first&&Math.hypot(p[0]-first[0],p[1]-first[1])>6)moved=true;
+   if(!full())return;
+   if(prev){const [dist,x,y]=gesture();transform(zoom*dist/(prev[0]||1),x,y);first=null}
+   else if(zoom>1){dx+=p[0]-q[0];dy+=p[1]-q[1];transform()}
+   box.classList.toggle("clean",!!saved||zoom>1);
+ };
+ vid.onpointercancel=()=>{points.clear();first=null;wake()};
+ vid.onpointerup=e=>{
+   if(!points.delete(e.pointerId)||points.size)return;
+   const p=xy(e);
+   if(moved){
+     if(first&&zoom===1&&pl&&Math.abs(p[0]-first[0])>Math.max(60,1.5*Math.abs(p[1]-first[1])))playAt(pl.i+(p[0]<first[0]?1:-1));
+     wake();return
+   }
+   if(!full()){togglePlay();return}
+   if(Date.now()-lastTap<300){lastTap=0;transform(zoom>1?1:2.5,p[0]-film.clientWidth/2,p[1]-film.clientHeight/2);ui();return}
+   lastTap=Date.now();tapTimer=setTimeout(()=>{if(box.classList.contains("quiet"))wake();else togglePlay()},300)
+ };
+ vid.onwheel=e=>{if(full()){e.preventDefault();const p=xy(e);transform(zoom-e.deltaY*.003,p[0]-film.clientWidth/2,p[1]-film.clientHeight/2);ui()}};
+ return {enter,reset,tick,frameStep};
+})();
+
+
+function clipTick() { if (technique.tick()) return; if (!pl || !pl.playing) return; const t = vid.currentTime; if (t >= pl.end && t < pl.end + 1.5) { const n = nextAfterEnd(); if (n != null) playAt(n); else { vid.pause(); pl.playing = false; renderClip(); } } else if (t > pl.end + 1.5) pl.playing = false; }
 function renderClip() {
   const ul = $("clipList"); ul.textContent = "";
   renderBubble();
@@ -1260,7 +1516,7 @@ function renderHelp() {
     "<b>Смотрите свои моменты.</b> Кнопки «▶ …» и подчёркнутые числа запускают эпизоды подряд."], true);
   if (!JUNIOR) add("Режимы", ["<b>Простой</b> — крупные карточки: лучшее в игре, над чем поработать, мои очки, мои лучшие моменты; каждое действие простыми словами и сравнение с прошлым матчем.", "<b>Подробный</b> — все таблицы, график по ходу матча, «над партнёрами», партии.", "Режим, размер текста и тему можно поменять в ⚙ Настройки."]);
   add("Видео", ["◀ Пред. / След. ▶ — эпизоды; на телефоне — свайп по видео влево и вправо.", "0,25× и 0,5× — медленно, ⏴ ⏵ — по одному кадру (видео на паузе).", "↻ Повтор — эпизод крутится по кругу.", "«сравн.» у двух эпизодов — они идут по очереди, например хороший и неудачный приём.",
-    "⛶ — во весь экран с крупными кнопками; на телефоне удобно повернуть его горизонтально.", "💬 — у эпизода есть комментарий тренера, он появляется на видео.",
+    "⛶ — управление под видео. Для видеофайла нажмите «Разбор» — скорость 0,5× и повтор эпизода. ✕ возвращает прежние настройки. Разведите пальцы или дважды коснитесь игрока для увеличения. Перетаскивайте кадр, нажмите на масштаб для сброса. Кнопки −1 и +1 можно удерживать.", "Нажмите «Эпизод» для смены шкалы. В A–B передвиньте ползунок и задайте A, затем B. «С начала A» повторяет фрагмент, «Сброс» убирает границы. ✎ останавливает видео для рисования. При перемотке или запуске рисунок очищается.", "💬 — у эпизода есть комментарий тренера, он появляется на видео.",
     "На компьютере: пробел — пауза, ← → — эпизоды, , и . — кадр, 1 / 2 / 3 — скорость 0,25 / 0,5 / 1, L — повтор, F — весь экран, Esc — выйти."]);
   add("Задание и вопросы тренеру", ["<b>Задание от тренера</b> — эпизоды, которые тренер просит посмотреть до тренировки. Карточка показывает, сколько уже посмотрено.", "Эпизод отмечается ✓, когда вы его запускаете.", "<b>❓</b> у эпизода — вопрос тренеру. Потом нажмите <b>«Отправить тренеру»</b> внизу разбора матча: на телефоне откроется «Поделиться», на компьютере сохранится маленький файл — отправьте его тренеру.", "Ответ тренера придёт комментарием 💬 к эпизоду со следующим файлом матча."]);
   add("Цели и сезон", ["<b>Мои цели</b> — их ставит тренер; галочка — цель выполнена в матче.", "<b>Как я меняюсь</b> — маленькие графики по каждому действию от матча к матчу.", "<b>Мои рекорды</b> — лучший матч по каждому показателю (показываются, когда матчей хотя бы два и результат заметный).", "Метка <b>«авто»</b> — подобрано приложением по разметке (лучшее в игре, над чем поработать, лучшие моменты и розыгрыши). Это не оценка и не совет тренера; слова тренера — в карточках «Тренер о матче», «Задание от тренера» и в целях.", "<b>Картинка с итогом матча</b> — для родителей или чата команды; на телефоне откроется меню «Поделиться»."]);

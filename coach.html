@@ -845,7 +845,160 @@ svg.tl .mk:hover{stroke:var(--fg);stroke-width:1}
     function next() { if (i >= slots.length) return Promise.reject(new Error("pw")); var s = slots[i++]; return aes(dk, s.iv, s.wk).catch(next); }
     return next().then(function (K) { return aes(new Uint8Array(K), data.iv, data.ct); }).then(function (pt) { return new TextDecoder().decode(pt); });
   }
+  function installFullBackup() {
+    /* VolleyCalc full backup v1 */
+    function backupCheck(state) {
+      const valid = x => x && typeof x === "object" && !Array.isArray(x);
+      const bad = () => { throw Error("Структура копии повреждена. Матчи не изменены."); };
+      if (!valid(state) || !valid(state.matches) || typeof state.curId !== "string" || !Object.hasOwn(state.matches,state.curId)) bad();
+      for (const [id,m] of Object.entries(state.matches)) {
+        if (!/^[a-zA-Z0-9_-]+$/.test(id) || id in Object.prototype || !valid(m) || m.id !== id || !valid(m.meta) ||
+            !Array.isArray(m.events) || !m.events.every(valid) || !Array.isArray(m.roster) || !m.roster.every(valid) ||
+            (m.meta.date != null && typeof m.meta.date !== "string") ||
+            (m.lineups && !Object.values(m.lineups).every(Array.isArray))) bad();
+      }
+      return state;
+    }
+    async function backupHash(payload) {
+      const sum = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(payload)));
+      return Array.from(new Uint8Array(sum),b=>b.toString(16).padStart(2,"0")).join("");
+    }
+    async function backupEncode(state) {
+      const payload = {app:"VolleyCalc-backup",version:1,saved:new Date().toISOString(),state:backupCheck(state)};
+      return JSON.stringify({payload,sha256:await backupHash(payload)});
+    }
+    async function backupDecode(text) {
+      let obj;
+      try { obj=JSON.parse(text); } catch { throw Error("Не удалось прочитать JSON."); }
+      const p=obj?.payload;
+      if (p?.app!=="VolleyCalc-backup" || p.version!==1) throw Error("Выберите полную копию VolleyCalc. Для файлов команды используйте «Открыть файл».");
+      if (obj.sha256!==await backupHash(p)) throw Error("Контрольная сумма не совпала. Данные не изменены.");
+      backupCheck(p.state);
+      return p;
+    }
+    function backupPlan(before,source) {
+      const merged={...before.matches};
+      let added=0,conflicts=0;
+      for(const [id,m] of Object.entries(source.matches)) {
+        if(!Object.hasOwn(merged,id)){merged[id]=m;added++}
+        else if(JSON.stringify(merged[id])!==JSON.stringify(m))conflicts++;
+      }
+      return {added,conflicts,state:{matches:merged,curId:before.curId}};
+    }
+    function backupSummary(state) {
+      const list=Object.values(state.matches);
+      return "Команд — "+new Set(list.map(teamOf)).size+" · матчей — "+list.length+" · событий — "+list.reduce((n,m)=>n+m.events.length,0);
+    }
+    function initBackups(){
+      const undoKey="before-full-restore-v1";
+      let stale=false;
+      window.addEventListener("storage",e=>{if(e.key===LS||e.key===null)stale=true});
+      const snapshot=()=>JSON.stringify({matches,curId});
+      const bar=document.createElement("div");
+      bar.style.cssText="display:flex;flex-wrap:wrap;gap:7px;margin:12px 0";
+      bar.innerHTML='<button type="button">Создать резервную копию</button><button type="button">Восстановить из копии…</button>';
+      $("gamesBox").before(bar);
+      const dlg=document.createElement("dialog");
+      dlg.style.cssText="box-sizing:border-box;width:min(460px,94vw);max-height:88dvh;overflow:auto;background:#122231;color:#f5f8fc;border:1px solid #536578;border-radius:16px;padding:20px;line-height:1.55";
+      dlg.innerHTML='<strong style="font-size:19px"></strong><p style="white-space:pre-line"></p><div style="display:grid;gap:9px"></div><p role="status" style="color:#ffcb84"></p><button type="button">Закрыть</button>';
+      document.body.append(dlg);
+      const [head,info,actions,msg,close]=dlg.children;
+      close.onclick=()=>dlg.close();
+      dlg.onkeydown=e=>e.stopPropagation();
+      let generation=0,busy=false;
+      dlg.oncancel=e=>{if(busy)e.preventDefault()};
+      dlg.onclose=()=>{generation++};
+      function show(title,description){
+        generation++;head.textContent=title;info.textContent=description;actions.replaceChildren();msg.textContent="";
+        if(!dlg.open)dlg.showModal();
+      }
+      function button(label,fn){
+        const b=document.createElement("button");b.type="button";b.textContent=label;b.style.whiteSpace="normal";actions.append(b);
+        b.onclick=async()=>{
+          if(busy)return;
+          busy=true;close.disabled=true;actions.inert=true;msg.textContent="";
+          try{await fn()}catch(e){msg.textContent=e.name==="QuotaExceededError"?"Недостаточно места в браузере. Восстановление отменено.":e.message}
+          finally{actions.inert=false;close.disabled=false;busy=false}
+        };
+        return b;
+      }
+      bar.children[0].onclick=async()=>{
+        const raw=snapshot(),state=JSON.parse(raw);
+        show("Копия всех команд",backupSummary(state)+"\n\nВключены черновики, составы, разметка и привязки видео. Сами видео сохраните отдельно. Файл содержит данные игроков, храните его в надёжном месте.");
+        const g=generation;
+        try{
+          const data=await backupEncode(state);
+          if(g!==generation)return;
+          button("Скачать копию JSON",()=>{
+            const a=document.createElement("a");
+            a.href=URL.createObjectURL(new Blob([data],{type:"application/json"}));
+            a.download="VolleyCalc_backup_"+new Date().toISOString().replace(/[:.]/g,"-")+".json";
+            dlg.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+            msg.textContent="Проверьте файл в загрузках. Для проверки копии откройте её в окне восстановления.";
+          }).className="primary";
+        }catch(e){if(g===generation)msg.textContent=e.message}
+      };
+      async function apply(state,raw,stored){
+        const next=JSON.stringify(backupCheck(state));
+        if(stale||raw!==snapshot()||stored!==localStorage.getItem(LS))throw Error("Данные изменились в другой вкладке. Сохраните копию и обновите страницу.");
+        const previous=await kvGet(undoKey);
+        const db=await idb();
+        try{
+          await new Promise((ok,fail)=>{
+            const tx=db.transaction("kv","readwrite");
+            tx.oncomplete=ok;tx.onabort=()=>fail(tx.error||Error("Не удалось сохранить точку возврата."));
+            const store=tx.objectStore("kv");
+            store.put(raw,undoKey);
+            if(stale||raw!==snapshot()||stored!==localStorage.getItem(LS))tx.abort();
+          });
+        }finally{db.close()}
+        if(stale||raw!==snapshot()||stored!==localStorage.getItem(LS))throw Error("Список изменился. Откройте копию повторно.");
+        try{localStorage.setItem(LS,next)}
+        catch(e){if(previous)await kvSet(undoKey,previous);throw e}
+        clearTimeout(autoT);
+        for(const id of Object.keys(unsaved))delete unsaved[id];
+        location.reload();
+      }
+      async function preview(text,undo=false){
+        const p=undo?{state:backupCheck(JSON.parse(text))}:await backupDecode(text);
+        const raw=snapshot(),stored=localStorage.getItem(LS),before=JSON.parse(raw);
+        const plan=backupPlan(before,p.state);
+        const details=(undo?"До последнего восстановления":new Date(p.saved).toLocaleString("ru-RU"))+"\n"+backupSummary(p.state)+"\n\nСейчас в приложении\n"+backupSummary(before)+"\n\nНовых матчей — "+plan.added+". Различающихся версий с тем же ID — "+plan.conflicts+".";
+        show("Проверка копии",details+"\n\nПри добавлении текущие версии сохранятся. Закройте другие вкладки VolleyCalc. После восстановления страница перезагрузится. Для видео может потребоваться повторный выбор файлов.");
+        if(plan.added)button("Добавить только новые матчи",()=>apply(plan.state,raw,stored)).className="primary";
+        button(undo?"Вернуть прежний список…":"Заменить все матчи…",()=>{
+          show("Заменить матчи всех команд?",details+"\n\nМатчи, которых нет в копии, исчезнут из списка. Текущий список можно будет вернуть в этом браузере до следующего восстановления.");
+          button("Подтверждаю замену",()=>apply(p.state,raw,stored));
+          button("Назад",()=>preview(text,undo));
+        });
+      }
+      bar.children[1].onclick=async()=>{
+        show("Восстановление","Выберите полную копию JSON из надёжного источника. Сначала проверим файл и покажем состав копии. Выбор файла не меняет матчи.");
+        const g=generation;
+        const input=document.createElement("input");input.type="file";input.accept=".json,application/json";input.hidden=true;
+        button("Выбрать файл копии",()=>{input.value="";input.click()}).className="primary";
+        actions.append(input);
+        input.onchange=async()=>{
+          const f=input.files[0];if(!f||busy)return;
+          busy=true;close.disabled=true;actions.inert=true;
+          try{if(f.size>64*1024*1024)throw Error("Размер файла превышает 64 МБ.");await preview(await f.text())}
+          catch(e){msg.textContent=e.message}
+          finally{busy=false;close.disabled=false;actions.inert=false}
+        };
+        const previous=await kvGet(undoKey);
+        if(previous&&g===generation)button("Отменить последнее восстановление…",()=>preview(previous,true));
+      };
+    }
+    initBackups();
+    /* End full backup */
+  }
+  function withBackup(js) {
+    var start = js.lastIndexOf("const ls = lsLoad();");
+    if (start < 0) return js;
+    return js.slice(0,start) + "(" + installFullBackup.toString() + ")();\n" + js.slice(start);
+  }
   function run(js) {
+    js = withBackup(js);
     var s = document.createElement("script"); s.src = URL.createObjectURL(new Blob([js], { type: "text/javascript" }));
     s.onload = function () { URL.revokeObjectURL(s.src); };
     document.body.appendChild(s); $("lockOv").remove(); document.documentElement.classList.remove("locked");

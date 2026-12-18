@@ -801,10 +801,10 @@ svg.tl .mk:hover{stroke:var(--fg);stroke-width:1}
 <script src="pdf.js"></script>
 <div id="lockOv" role="dialog" aria-modal="true" aria-labelledby="lockH">
 <style>
-#lockOv{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px;background:var(--bg,#f3f4f6)}
+#lockOv{overflow:auto;position:fixed;inset:0;z-index:2147483647;display:flex;align-items:safe center;justify-content:center;padding:16px;background:var(--bg,#f3f4f6)}
 #lockOv form{background:var(--panel,#fff);border:1px solid var(--line,#d9dde4);border-radius:16px;padding:24px;width:100%;max-width:380px;display:flex;flex-direction:column;gap:12px}
 #lockOv h2{margin:0;font-size:1.4rem;text-transform:none;letter-spacing:0;color:var(--fg,#1b2230)}
-#lockOv input[type=password]{font:inherit;font-size:1.1rem;padding:10px 12px;border-radius:10px;border:1px solid var(--line,#d9dde4);background:var(--bg,#f3f4f6);color:inherit;min-height:44px}
+#lockOv input[type=text],#lockOv input[type=password]{font:inherit;font-size:1.1rem;padding:10px 12px;border-radius:10px;border:1px solid var(--line,#d9dde4);background:var(--bg,#f3f4f6);color:inherit;min-height:44px}
 #lockOv button{font:inherit;min-height:44px;border-radius:10px;border:0;background:var(--m,#1d5cc4);color:#fff;font-weight:700;cursor:pointer}
 #lockOv button[disabled]{opacity:.6}
 #lockOv .err{color:var(--bad,#c2410c);min-height:1.2em;margin:0;font-size:.95rem}
@@ -814,37 +814,56 @@ svg.tl .mk:hover{stroke:var(--fg);stroke-width:1}
 </style>
 <form id="lockForm" autocomplete="off">
   <h2 id="lockH">VolleyCalc · Тренер</h2>
-  <p class="hint">Вход для тренера. Введите пароль.</p>
+  <p class="hint">Введите логин тренера и прежний пароль. При первом входе нужен интернет. Если вы не знаете логин, уточните его у администратора.</p>
+  <input type="text" id="lockName" aria-label="Логин" placeholder="Логин" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="31" required>
   <input type="password" id="lockPw" aria-label="Пароль" placeholder="Пароль" autocomplete="current-password" required>
-  <label class="rm"><input type="checkbox" id="lockRm" checked> Запомнить на этом устройстве</label>
-  <button type="submit" id="lockGo">Войти</button>
+  <label class="rm"><input type="checkbox" id="lockRm" checked> Запомнить на 7 дней на личном устройстве</label>
+  <button type="submit" id="lockGo" disabled>Войти</button>
   <p class="err" id="lockErr" aria-live="polite"></p>
   <a href="./">← Выбор роли</a>
 </form>
 </div>
 <script>
-/* Тренерская часть приложения хранится зашифрованной (coach.dat). Ключ получается из пароля в браузере;
-   самого пароля в коде сайта нет. Неверный пароль не расшифрует программу. */
-(function () {
-  "use strict";
-  var KEYNAME = "vc-coach-key";
-  var $ = function (id) { return document.getElementById(id); };
-  var b64 = function (s) { return Uint8Array.from(atob(s), function (c) { return c.charCodeAt(0); }); };
-  var enc64 = function (u) { var s = ""; u.forEach(function (x) { s += String.fromCharCode(x); }); return btoa(s); };
-  var data = null;
-  function getData() { if (data) return Promise.resolve(data); return fetch("coach.dat", { cache: "no-cache" }).then(function (r) { if (!r.ok) throw new Error("net"); return r.json(); }).then(function (d) { data = d; return d; }); }
-  function derive(pw, salt, iter) {
-    return crypto.subtle.importKey("raw", new TextEncoder().encode(pw.trim().toLowerCase().normalize("NFC")), "PBKDF2", false, ["deriveBits"])
-      .then(function (base) { return crypto.subtle.deriveBits({ name: "PBKDF2", salt: b64(salt), iterations: iter, hash: "SHA-256" }, base, 256); })
-      .then(function (bits) { return new Uint8Array(bits); });
-  }
-  function aes(raw, iv, ct) { return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]).then(function (k) { return crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(iv) }, k, b64(ct)); }); }
-  /* ключ тренера (из пароля) открывает свою «ячейку» с ключом программы; пробуем ячейки по очереди */
-  function unlock(dk, slots) {
-    var i = 0;
-    function next() { if (i >= slots.length) return Promise.reject(new Error("pw")); var s = slots[i++]; return aes(dk, s.iv, s.wk).catch(next); }
-    return next().then(function (K) { return aes(new Uint8Array(K), data.iv, data.ct); }).then(function (pt) { return new TextDecoder().decode(pt); });
-  }
+(function(){
+"use strict";
+const $=id=>document.getElementById(id);
+const base='https://volleycalc-auth-pilot.olley-alc--ilot.workers.dev/site/';
+const form=$('lockForm'),pw=$('lockPw'),login=$('lockName'),remember=$('lockRm'),go=$('lockGo'),msg=$('lockErr'),link=$('roleLink');
+const decode=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
+let current=null,started=false,device='',db,checking=false;
+function openDB(){
+ return new Promise((ok,fail)=>{
+ const q=indexedDB.open('vc-auth-v3',1);
+ q.onupgradeneeded=()=>q.result.createObjectStore('access');
+ q.onsuccess=()=>ok(q.result);q.onerror=()=>fail(q.error);
+ });
+}
+function store(k,v){
+ return new Promise((ok,fail)=>{
+ const t=db.transaction('access',v===undefined?'readonly':'readwrite'),s=t.objectStore('access');
+ const q=v===undefined?s.get(k):v===null?s.delete(k):s.put(v,k);
+ t.oncomplete=()=>ok(q.result);t.onabort=()=>fail(t.error);
+ });
+}
+async function call(path,body={},token=''){
+ const ctr=new AbortController(),timer=setTimeout(()=>ctr.abort(),12000);
+ try{
+ const r=await fetch(base+path,{method:'POST',credentials:'omit',cache:'no-store',redirect:'error',signal:ctr.signal,
+ headers:{'Content-Type':'application/json','X-VC-Device':device,'X-VC-Session':token},body:JSON.stringify(body)});
+ if(!r.ok){
+ const v=await r.json().catch(()=>({}));
+ const err=Error(v.retry?'Повторите вход через '+v.retry+' с.':v.message||'Сервер временно недоступен.');
+ err.status=r.status;throw err;
+ }
+ return await r.json();
+ }finally{clearTimeout(timer)}
+}
+async function deriveCoach(password,salt){
+ const enc=new TextEncoder()
+ const key=await crypto.subtle.importKey('raw',enc.encode(password.trim().toLowerCase().normalize('NFC')),'PBKDF2',false,['deriveBits'])
+ const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',iterations:600000,salt:enc.encode(salt)},key,256)
+ return Array.from(new Uint8Array(bits),x=>x.toString(16).padStart(2,'0')).join('')
+}
   function installFullBackup() {
     /* VolleyCalc full backup v1 */
     function backupCheck(state) {
@@ -997,43 +1016,87 @@ svg.tl .mk:hover{stroke:var(--fg);stroke-width:1}
     if (start < 0) return js;
     return js.slice(0,start) + "(" + installFullBackup.toString() + ")();\n" + js.slice(start);
   }
-  function run(js) {
-    js = withBackup(js);
-    var s = document.createElement("script"); s.src = URL.createObjectURL(new Blob([js], { type: "text/javascript" }));
-    s.onload = function () { URL.revokeObjectURL(s.src); };
-    document.body.appendChild(s); $("lockOv").remove(); document.documentElement.classList.remove("locked");
-  }
-  function show() { $("lockOv").hidden = false; setTimeout(function () { $("lockPw").focus(); }, 50); }
-  if (!window.crypto || !crypto.subtle) { $("lockErr").textContent = "Откройте сайт по адресу https:// в современном браузере."; $("lockGo").disabled = true; return; }
-  var saved = null; try { saved = localStorage.getItem(KEYNAME); } catch (e) {}
-  if (saved) { $("lockOv").hidden = true; getData().then(function (d) { return unlock(b64(saved), d.slots || []); }).then(run).catch(function () { try { localStorage.removeItem(KEYNAME); } catch (e) {} show(); }); }
-  else show();
-  $("lockForm").addEventListener("submit", function (e) {
-    e.preventDefault(); var pw = $("lockPw").value; if (!pw) return;
-    $("lockGo").disabled = true; $("lockErr").textContent = "Проверяю…";
-    getData().then(function (d) {
-      var salts = []; (d.slots || []).forEach(function (s) { if (salts.indexOf(s.salt) < 0) salts.push(s.salt); });
-      var j = 0;
-      function tryNext() {
-        if (j >= salts.length) return Promise.reject(new Error("pw"));
-        var salt = salts[j++];
-        return derive(pw, salt, d.iter || 250000).then(function (dk) {
-          return unlock(dk, d.slots.filter(function (s) { return s.salt === salt; })).then(function (js) { return { js: js, dk: dk }; });
-        }).catch(function (err) { if (err && err.message === "net") throw err; return tryNext(); });
-      }
-      return tryNext();
-    }).then(function (r) {
-      if ($("lockRm").checked) { try { localStorage.setItem(KEYNAME, enc64(r.dk)); } catch (e) {} }
-      run(r.js);
-    }).catch(function (err) {
-      $("lockGo").disabled = false; $("lockPw").select();
-      $("lockErr").textContent = err && err.message === "net" ? "Нет связи с сайтом — проверьте интернет." : "Неверный пароль.";
-    });
-  });
+
+function lock(reason){
+ current=null;document.documentElement.classList.add('locked');$('lockOv').hidden=false;
+ msg.textContent=reason;go.disabled=false;pw.value='';login.readOnly=started;
+ document.querySelectorAll('video').forEach(v=>v.pause());
+}
+async function forget(){
+ sessionStorage.removeItem('vc-session-v3');
+ if(db)await store('session',null);
+}
+async function start(s){
+ if(!started){
+ let code;
+ try{
+ const file=await (await fetch('./coach.dat',{cache:'no-store'})).json();
+ if(file.v!==3)throw Error();
+ const key=await crypto.subtle.importKey('raw',decode(s.key),'AES-GCM',false,['decrypt']);
+ code=new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:decode(file.iv)},key,decode(file.ct)));
+ }catch{throw Error('Не удалось загрузить приложение. Обновите страницу с интернетом. Матчи сохранены в браузере.')}
+ const el=document.createElement('script');
+ el.src=URL.createObjectURL(new Blob([withBackup(code)],{type:'text/javascript'}));
+ try{await new Promise((ok,fail)=>{el.onload=ok;el.onerror=fail;document.body.appendChild(el)})}finally{URL.revokeObjectURL(el.src)}
+ started=true;
+ }
+ current=s;login.value=s.name;pw.value='';link.hidden=false;link.textContent='Выйти · '+s.name;
+ $('lockOv').hidden=true;document.documentElement.classList.remove('locked');
+}
+function explain(e){return e.status||e.name==='Error'?e.message:'Нет связи с сервером. Проверьте подключение и повторите вход.'}
+form.onsubmit=async e=>{
+ e.preventDefault();if(go.disabled)return;
+ go.disabled=true;msg.textContent='Проверяю…';
+ try{
+ const name=login.value.trim().toLowerCase(),offline=remember.checked;
+ const params=await call('params',{name});
+ const password=params.salt?await deriveCoach(pw.value,params.salt):pw.value;
+ const s={...await call('login',{name,password,offline}),name,offline};
+ await forget();
+ if(offline&&db)await store('session',s);
+ else sessionStorage.setItem('vc-session-v3',JSON.stringify({...s,device}));
+ await start(s);
+ }catch(e){msg.textContent=explain(e);go.disabled=false}
+};
+link.onclick=async e=>{
+ e.preventDefault();if(!current)return;
+ if(!confirm('Выйти из аккаунта? Матчи останутся в этом браузере.'))return;
+ const s=current;lock('Вы вышли.');go.disabled=true;
+ try{await forget();await call('logout',{},s.token)}catch{msg.textContent='Не удалось подтвердить выход на сервере.'}
+ finally{go.disabled=false}
+};
+async function verify(){
+ const s=current;if(!s||checking)return;
+ checking=true;
+ try{
+ if(Date.now()>=s.until)throw Object.assign(Error(),{status:401});
+ await call('status',{},s.token);
+ }catch(e){
+ if(current===s&&(e.status===401||e.status===403)){
+ lock('Для продолжения войдите снова.');await forget();
+ }
+ }finally{checking=false}
+}
+setInterval(verify,60000);
+window.addEventListener('online',verify);window.addEventListener('pageshow',verify);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)verify()});
+document.addEventListener('keydown',e=>{if(!current)e.stopImmediatePropagation()},true);
+async function boot(){
+ go.disabled=true;
+ try{
+ db=await openDB().catch(()=>null);
+ const tab=JSON.parse(sessionStorage.getItem('vc-session-v3')||'null');
+ device=(db&&await store('device'))||tab?.device||Array.from(crypto.getRandomValues(new Uint8Array(24)),x=>x.toString(16).padStart(2,'0')).join('');
+ if(db)await store('device',device);else {remember.checked=false;remember.disabled=true};
+ const s=(db&&await store('session'))||tab;
+ if(!s||s.until<=Date.now()){lock('');return}
+ login.value=s.name;
+ try{Object.assign(s,await call('resume',{},s.token))}
+ catch(e){if(e.status===401||e.status===403){await forget();lock('Войдите снова.');return}if(!s.offline)throw e}
+ await start(s);
+ }catch(e){lock(explain(e))}
+}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+boot();
 })();
 </script>
-<script>
-// выход из роли тренера на этом устройстве
-document.addEventListener("click", function (e) { if (e.target && e.target.id === "roleLink") { try { localStorage.removeItem("vc-coach-key"); } catch (x) {} } });
-</script>
-

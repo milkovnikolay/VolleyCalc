@@ -802,7 +802,7 @@ svg.tl .mk:hover{stroke:var(--fg);stroke-width:1}
 <div id="lockOv" role="dialog" aria-modal="true" aria-labelledby="lockH">
 <style>
 #lockOv{overflow:auto;position:fixed;inset:0;z-index:2147483647;display:flex;align-items:safe center;justify-content:center;padding:16px;background:var(--bg,#f3f4f6)}
-#lockOv form{background:var(--panel,#fff);border:1px solid var(--line,#d9dde4);border-radius:16px;padding:24px;width:100%;max-width:380px;display:flex;flex-direction:column;gap:12px}
+#lockOv form{max-height:calc(100dvh - 36px);overflow-y:auto;background:var(--panel,#fff);border:1px solid var(--line,#d9dde4);border-radius:16px;padding:24px;width:100%;max-width:380px;display:flex;flex-direction:column;gap:12px}
 #lockOv h2{margin:0;font-size:1.4rem;text-transform:none;letter-spacing:0;color:var(--fg,#1b2230)}
 #lockOv input[type=text],#lockOv input[type=password]{font:inherit;font-size:1.1rem;padding:10px 12px;border-radius:10px;border:1px solid var(--line,#d9dde4);background:var(--bg,#f3f4f6);color:inherit;min-height:44px}
 #lockOv button{font:inherit;min-height:44px;border-radius:10px;border:0;background:var(--m,#1d5cc4);color:#fff;font-weight:700;cursor:pointer}
@@ -817,7 +817,10 @@ svg.tl .mk:hover{stroke:var(--fg);stroke-width:1}
   <p class="hint">Введите логин тренера и прежний пароль. При первом входе нужен интернет. Если вы не знаете логин, уточните его у администратора.</p>
   <input type="text" id="lockName" aria-label="Логин" placeholder="Логин" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="31" required>
   <input type="password" id="lockPw" aria-label="Пароль" placeholder="Пароль" autocomplete="current-password" required>
-  <label class="rm"><input type="checkbox" id="lockRm" checked> Запомнить на 7 дней на личном устройстве</label>
+<nav style="font-size:14px;line-height:1.55"><a target="_blank" rel="noopener" href="/privacy.html">Политика обработки данных</a> · <a target="_blank" rel="noopener" href="/consent.html">Согласие</a> · <a target="_blank" rel="noopener" href="/terms.html">Соглашение</a> · <a target="_blank" rel="noopener" href="/video-rules.html">Правила видео</a> · <a target="_blank" rel="noopener" href="/delete-data.html">Удаление данных</a> · <a target="_blank" rel="noopener" href="/contacts.html">Контакты</a></nav>
+  <label class="rm" id="docsBox" hidden><input type="checkbox" id="docsRead">Я прочитал(а) соглашение, политику, правила работы с видео и порядок удаления данных.</label>
+  <label class="rm"><input type="checkbox" id="lockRm">Запомнить вход на 7 дней на личном устройстве</label>
+  <div id="consentBox" hidden><a target="_blank" rel="noopener" href="/consent.html">Согласие на обработку данных тренера</a><label class="rm"><input type="checkbox" id="consentRead">Даю согласие на обработку моих данных для управления доступом и ведения журнала входов</label></div>
   <button type="submit" id="lockGo" disabled>Войти</button>
   <p class="err" id="lockErr" aria-live="polite"></p>
   <a href="./">← Выбор роли</a>
@@ -913,6 +916,42 @@ async function deriveCoach(password,salt){
       let stale=false;
       window.addEventListener("storage",e=>{if(e.key===LS||e.key===null)stale=true});
       const snapshot=()=>JSON.stringify({matches,curId});
+      const warning=document.createElement('aside');
+      warning.id='vcStorageAlert';
+      warning.setAttribute('role','alert');
+      warning.hidden=true;
+      warning.style.cssText='position:fixed;inset:auto 10px 12px;max-width:640px;margin:auto;padding:12px;border-radius:12px;box-shadow:0 6px 30px #0005;color:#fff;z-index:2147483600;font:15px/1.4 system-ui;max-height:44vh;overflow:auto';
+      const text=document.createElement('div'),save=document.createElement('button'),retry=document.createElement('button');
+      for(const b of [save,retry]){b.type='button';b.style.cssText='margin:8px 6px 0 0;background:white;color:#142744;white-space:normal;padding:9px;border-radius:8px'}
+      save.textContent='Создать копию всех матчей';
+      save.onclick=()=>bar.children[0].click();
+      warning.append(text,save,retry);document.body.appendChild(warning);
+      let failed=false,dismissed=false;
+      function notice(problem,large){
+        failed=!!problem;
+        warning.hidden=!failed&&(!large||dismissed);
+        if(warning.hidden)return;
+        warning.style.background=failed?'#922622':'#70470a';
+        text.textContent=failed?problem+' Не закрывайте вкладку. Скачайте резервную копию сейчас.':'В браузере накопилось много данных. Место для новых матчей может закончиться. Создайте резервную копию.';
+        retry.textContent=failed?'Повторить сохранение':'Понятно';
+        retry.onclick=()=>{if(failed)lsSave();else{dismissed=true;warning.hidden=true}};
+      }
+      function largeStore(){
+        let chars=0;
+        for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);chars+=k.length+(localStorage.getItem(k)||'').length}
+        return chars>=2*1024*1024;
+      }
+      lsSave=function(){
+        try{localStorage.setItem(LS,snapshot())}
+        catch(e){
+          notice(e.name==='QuotaExceededError'?'Место закончилось или браузер ограничил запись. Последние изменения не сохранены в браузере.':'Браузер не сохранил последние изменения.');
+          return false;
+        }
+        let large=false;try{large=largeStore()}catch{}
+        notice('',large);return true;
+      };
+      try{notice('',largeStore())}catch{notice('Хранилище браузера недоступно. Проверьте настройки доступа к данным сайта.')}
+      window.addEventListener('beforeunload',e=>{if(failed){e.preventDefault();e.returnValue=''}});
       const bar=document.createElement("div");
       bar.style.cssText="display:flex;flex-wrap:wrap;gap:7px;margin:12px 0";
       bar.innerHTML='<button type="button">Создать резервную копию</button><button type="button">Восстановить из копии…</button>';
@@ -1018,7 +1057,7 @@ async function deriveCoach(password,salt){
   }
 
 function lock(reason){
- current=null;document.documentElement.classList.add('locked');$('lockOv').hidden=false;
+ current=null;$('docsBox').hidden=true;$('docsRead').required=$('docsRead').checked=$('consentRead').checked=remember.checked=false;consentUI();document.documentElement.classList.add('locked');$('lockOv').hidden=false;
  msg.textContent=reason;go.disabled=false;pw.value='';login.readOnly=started;
  document.querySelectorAll('video').forEach(v=>v.pause());
 }
@@ -1044,6 +1083,12 @@ async function start(s){
  $('lockOv').hidden=true;document.documentElement.classList.remove('locked');
 }
 function explain(e){return e.status||e.name==='Error'?e.message:'Нет связи с сервером. Проверьте подключение и повторите вход.'}
+const edition='2026-12-20.1';
+function consentUI(){
+ $('consentBox').hidden=$('docsBox').hidden;
+ $('consentRead').required=!$('docsBox').hidden;
+}
+login.addEventListener('input',()=>{$('docsRead').checked=$('consentRead').checked=false});
 form.onsubmit=async e=>{
  e.preventDefault();if(go.disabled)return;
  go.disabled=true;msg.textContent='Проверяю…';
@@ -1051,12 +1096,14 @@ form.onsubmit=async e=>{
  const name=login.value.trim().toLowerCase(),offline=remember.checked;
  const params=await call('params',{name});
  const password=params.salt?await deriveCoach(pw.value,params.salt):pw.value;
- const s={...await call('login',{name,password,offline}),name,offline};
+ const s={...await call('login',{name,password,offline,ack:$('docsRead').checked?edition:null,consent:$('consentRead').checked?edition:null}),name,offline};
  await forget();
  if(offline&&db)await store('session',s);
  else sessionStorage.setItem('vc-session-v3',JSON.stringify({...s,device}));
  await start(s);
- }catch(e){msg.textContent=explain(e);go.disabled=false}
+ }catch(e){
+ if(e.status===428){$('docsBox').hidden=false;$('docsRead').required=true;consentUI();$('docsRead').focus()}
+ msg.textContent=explain(e);go.disabled=false}
 };
 link.onclick=async e=>{
  e.preventDefault();if(!current)return;

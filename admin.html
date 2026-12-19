@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="strict-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action https://volleycalc-auth-pilot.olley-alc--ilot.workers.dev">
+<title>VolleyCalc · Вход администратора</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:20px;background:#10171f;color:#f5f8ff;font:16px/1.5 system-ui,sans-serif}
+main{width:min(420px,100%);background:#19232f;padding:clamp(20px,5vw,36px);border:1px solid #334156;border-radius:20px}
+b,a{color:#93baff}b{font-size:20px}h1{font-size:clamp(22px,5vw,27px);line-height:1.2;margin:14px 0}
+p{color:#bac9dc;font-size:15px}label{display:block;margin:16px 0}input,button{width:100%;padding:12px 14px;border:1px solid #485d78;border-radius:10px;font:inherit;color:inherit;background:#10171f;margin-top:5px}
+input:read-only{color:#bac9dc}button{background:#2863cc;font-weight:650;cursor:pointer;margin:4px 0 20px}button:hover{background:#2356ae}button:disabled{opacity:.55}a{text-underline-offset:4px}*:focus-visible{outline:3px solid #9dc2ff;outline-offset:3px}
+</style></head>
+<body><main><b>VolleyCalc</b><h1>Вход администратора</h1>
+<p>Управление доступом тренеров. Сеанс действует 15 минут.</p>
+<form action="https://volleycalc-auth-pilot.olley-alc--ilot.workers.dev/admin-entry" method="post">
+<label>Логин<input name="name" value="admin" autocomplete="username" readonly></label>
+<label>Пароль<input type="password" name="password" autocomplete="current-password" maxlength="128" required></label>
+<input type="hidden" name="device"><button disabled>Войти в панель</button></form>
+<noscript>Для входа включите JavaScript.</noscript>
+<a href="/coach.html">Вход для тренера</a></main>
+<script>
+const form=document.forms[0], key='vc-admin-device';
+let id;
+try{id=localStorage.getItem(key)}catch{}
+if(!/^[a-f0-9]{48}$/.test(id)){
+ id=Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('');
+ try{localStorage.setItem(key,id)}catch{}
+}
+form.elements.device.value=id;
+form.querySelector('button').disabled=false;
+window.addEventListener('pageshow',()=>{form.elements.password.value=''});
+</script></body></html>

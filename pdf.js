@@ -158,7 +158,7 @@
   }
 
   /* Минимальный PDF: по одной JPEG-картинке на страницу. */
-  function writePdf(pages) {
+  function writePdf(pages, PW = 842, PH = 595, K = 2) {
     const enc = new TextEncoder(); const parts = []; let len = 0; const offs = [];
     const push = (x) => { const b = typeof x === "string" ? enc.encode(x) : x; parts.push(b); len += b.length; };
     const obj = (id, body) => { offs[id] = len; push(id + " 0 obj\n"); body.forEach(push); push("\nendobj\n"); };

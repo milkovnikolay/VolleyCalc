@@ -519,6 +519,7 @@ svg.tl .mk:hover{stroke:var(--fg);stroke-width:1}
     <details id="mixBox"><summary id="mixSum">Матч: текущий</summary><div id="mixList"></div></details>
     <label>Показать: <select id="statSet"></select></label>
     <button type="button" class="primary" id="pdf">Скачать PDF</button>
+    <button type="button" hidden id="matchReport" title="Одна команда, все партии текущего матча">Отчёт за весь матч · PDF</button>
     <span class="sync" id="pdfMsg"></span>
   </div>
   <div class="stack" id="statsBody"></div>
@@ -799,6 +800,7 @@ svg.tl .mk:hover{stroke:var(--fg);stroke-width:1}
 </div>
 <script src="stats.js"></script>
 <script src="pdf.js"></script>
+<script src="match-report.js"></script>
 <div id="lockOv" role="dialog" aria-modal="true" aria-labelledby="lockH">
 <style>
 #lockOv{overflow:auto;position:fixed;inset:0;z-index:2147483647;display:flex;align-items:safe center;justify-content:center;padding:16px;background:var(--bg,#f3f4f6)}
@@ -1053,7 +1055,7 @@ async function deriveCoach(password,salt){
   function withBackup(js) {
     var start = js.lastIndexOf("const ls = lsLoad();");
     if (start < 0) return js;
-    return js.slice(0,start) + "(" + installFullBackup.toString() + ")();\n" + js.slice(start);
+    return js.slice(0,start) + "(" + installFullBackup.toString() + ")();window.VMatchReport?.install(statBase,saveFile);\n" + js.slice(start);
   }
 
 function lock(reason){
